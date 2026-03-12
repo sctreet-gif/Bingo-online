@@ -1,0 +1,264 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bingo Ultimate Online</title>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+<style>
+body{
+margin:0;
+font-family:Arial;
+background:linear-gradient(180deg,#071023,#081426);
+color:#e6eef6;
+}
+.wrap{max-width:1200px;margin:20px auto;padding:15px}
+.card{
+background:rgba(255,255,255,0.05);
+padding:12px;
+border-radius:12px;
+margin-bottom:10px
+}
+.board{
+display:grid;
+gap:8px;
+margin-top:10px
+}
+.cell{
+background:linear-gradient(145deg,#0f1b2e,#14243a);
+border-radius:10px;
+text-align:center;
+font-weight:bold;
+cursor:pointer;
+aspect-ratio:1/1;
+display:flex;
+align-items:center;
+justify-content:center;
+transition:0.2s;
+}
+.cell:hover{
+transform:scale(1.05);
+box-shadow:0 0 12px #06b6d4;
+}
+.cell.marked{
+background:linear-gradient(90deg,#06b6d4,#16a34a);
+color:black;
+}
+.num-pill{
+padding:6px 8px;
+background:rgba(255,255,255,0.1);
+border-radius:8px;
+margin:2px;
+display:inline-block;
+font-weight:bold;
+}
+.chat-box{
+height:200px;
+overflow:auto;
+background:rgba(255,255,255,0.05);
+padding:6px;
+border-radius:8px
+}
+.log{
+height:150px;
+overflow:auto;
+background:rgba(255,255,255,0.05);
+padding:6px;
+border-radius:8px
+}
+input,select,button{
+padding:6px;
+border-radius:6px;
+border:none;
+margin:3px
+}
+button{
+background:#06b6d4;
+cursor:pointer;
+font-weight:bold
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<div class="card">
+Nama <input id="name">
+Level <select id="level"></select>
+Max Player <select id="maxPlayers"></select>
+<button onclick="createRoom()">Host</button>
+<input id="roomInput" placeholder="Kode Room">
+<button onclick="joinRoom()">Join</button>
+<button onclick="startGame()">Start</button>
+<button onclick="callNumber()">Call</button>
+<button onclick="resetGame()">Reset</button>
+<div>Room: <b id="roomDisplay"></b></div>
+<div>Giliran: <b id="turnDisplay"></b></div>
+</div>
+
+<div class="card">
+<div id="calledNumbers"></div>
+<div id="board" class="board"></div>
+</div>
+
+<div class="card">
+<h3>Chat</h3>
+<div id="chatBox" class="chat-box"></div>
+<input id="chatInput">
+<button onclick="sendChat()">Kirim</button>
+</div>
+
+<div class="card">
+<h3>Log</h3>
+<div id="log" class="log"></div>
+</div>
+
+</div>
+
+<script>
+// 🔴 GANTI CONFIG FIREBASE KAMU
+var firebaseConfig={
+apiKey:"API_KEY",
+authDomain:"PROJECT.firebaseapp.com",
+databaseURL:"https://PROJECT.firebaseio.com",
+projectId:"PROJECT"
+};
+firebase.initializeApp(firebaseConfig);
+var db=firebase.database();
+
+let room=""
+let playerIndex=0
+
+for(let i=5;i<=10;i++){
+level.innerHTML+=`<option value="${i}">${i}x${i}</option>`
+}
+for(let i=2;i<=10;i++){
+maxPlayers.innerHTML+=`<option value="${i}">${i}</option>`
+}
+
+function logMsg(msg){
+log.innerHTML+=`<div>${msg}</div>`
+log.scrollTop=log.scrollHeight
+}
+
+function createRoom(){
+room=Math.random().toString(36).substring(2,7).toUpperCase()
+roomDisplay.innerText=room
+db.ref("rooms/"+room).set({
+players:[name.value],
+turn:0,
+started:false
+})
+listenRoom()
+logMsg("Room dibuat")
+}
+
+function joinRoom(){
+room=roomInput.value.toUpperCase()
+roomDisplay.innerText=room
+db.ref("rooms/"+room+"/players").once("value",snap=>{
+let players=snap.val()
+if(!players) return alert("Room tidak ada")
+playerIndex=players.length
+players.push(name.value)
+db.ref("rooms/"+room+"/players").set(players)
+})
+listenRoom()
+logMsg("Gabung room")
+}
+
+function startGame(){
+let size=parseInt(level.value)
+let numbers=[]
+for(let i=1;i<=size*size;i++) numbers.push(i)
+numbers.sort(()=>Math.random()-0.5)
+
+db.ref("rooms/"+room).update({
+board:numbers,
+size:size,
+called:[],
+started:true
+})
+}
+
+function callNumber(){
+db.ref("rooms/"+room).once("value",snap=>{
+let data=snap.val()
+if(!data) return
+if(data.players[data.turn]!==name.value) return alert("Bukan giliran kamu")
+
+let remaining=data.board.filter(n=>!data.called?.includes(n))
+if(remaining.length===0) return
+let pick=remaining[Math.floor(Math.random()*remaining.length)]
+let called=data.called||[]
+called.push(pick)
+let next=(data.turn+1)%data.players.length
+db.ref("rooms/"+room).update({
+called:called,
+turn:next
+})
+})
+}
+
+function listenRoom(){
+db.ref("rooms/"+room).on("value",snap=>{
+let data=snap.val()
+if(!data) return
+turnDisplay.innerText=data.players[data.turn]
+if(data.size){
+renderBoard(data.size,data.board,data.called||[])
+}
+})
+}
+
+function renderBoard(size,numbers,called){
+board.innerHTML=""
+board.style.gridTemplateColumns=`repeat(${size},1fr)`
+for(let i=0;i<numbers.length;i++){
+let cell=document.createElement("div")
+cell.className="cell"
+cell.innerText=numbers[i]
+if(called.includes(numbers[i])){
+cell.classList.add("marked")
+}
+board.appendChild(cell)
+}
+calledNumbers.innerHTML=""
+called.forEach(n=>{
+calledNumbers.innerHTML+=`<div class="num-pill">${n}</div>`
+})
+}
+
+function sendChat(){
+if(!room) return
+db.ref("rooms/"+room+"/chat").push({
+name:name.value,
+msg:chatInput.value
+})
+chatInput.value=""
+}
+
+db.ref("rooms").on("child_added",snap=>{
+let roomId=snap.key
+db.ref("rooms/"+roomId+"/chat").on("child_added",c=>{
+if(roomId===room){
+chatBox.innerHTML+=`<div><b>${c.val().name}:</b> ${c.val().msg}</div>`
+chatBox.scrollTop=chatBox.scrollHeight
+}
+})
+})
+
+function resetGame(){
+db.ref("rooms/"+room).remove()
+location.reload()
+}
+
+name.value="Player"+Math.floor(Math.random()*100)
+</script>
+
+</body>
+</html>
